@@ -37,27 +37,38 @@ function xml(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function rocket(accent: string): string {
+/** Night launch behind the card. The vehicle stays in the right sky, above the price rows. */
+function launchScene(accent: string): string {
   return `
-    <g transform="translate(500 690) rotate(-32)" opacity="0.9">
-      <ellipse cx="18" cy="210" rx="28" ry="70" fill="${accent}" opacity="0.28"/>
-      <ellipse cx="18" cy="168" rx="16" ry="36" fill="${accent}" opacity="0.55"/>
-      <path d="M-8 150 L18 188 L44 150 Z" fill="${accent}" opacity="0.8"/>
-      <path d="M18 8 C48 48 52 110 40 156 L-4 156 C-16 110 -12 48 18 8 Z" fill="#e8eef5"/>
-      <path d="M18 8 C34 42 36 96 30 140 L18 148 L6 140 C12 96 2 42 18 8 Z" fill="#cbd5e1"/>
-      <circle cx="18" cy="78" r="12" fill="#0b1220"/>
-      <circle cx="18" cy="78" r="7" fill="#7dd3fc"/>
-      <path d="M-4 118 L-28 158 L2 146 Z" fill="#fb7185"/>
-      <path d="M40 118 L66 158 L34 146 Z" fill="#fb7185"/>
+    <g>
+      <circle cx="92" cy="150" r="1.4" fill="#e2e8f0" opacity="0.7"/>
+      <circle cx="168" cy="96" r="1.1" fill="#e2e8f0" opacity="0.55"/>
+      <circle cx="248" cy="188" r="1.6" fill="#f8fafc" opacity="0.45"/>
+      <circle cx="318" cy="74" r="1.2" fill="#e2e8f0" opacity="0.6"/>
+      <circle cx="404" cy="132" r="1.3" fill="#e2e8f0" opacity="0.4"/>
+      <circle cx="612" cy="88" r="1.5" fill="#f8fafc" opacity="0.65"/>
+      <circle cx="668" cy="168" r="1.1" fill="#e2e8f0" opacity="0.5"/>
+      <circle cx="548" cy="214" r="1.2" fill="#e2e8f0" opacity="0.35"/>
+      <circle cx="140" cy="268" r="1" fill="#e2e8f0" opacity="0.4"/>
+      <circle cx="286" cy="312" r="1.3" fill="#e2e8f0" opacity="0.3"/>
+      <circle cx="640" cy="292" r="1.1" fill="#e2e8f0" opacity="0.45"/>
+      <ellipse cx="360" cy="1040" rx="420" ry="90" fill="#1d4e89" opacity="0.35"/>
+      <ellipse cx="548" cy="980" rx="180" ry="46" fill="${accent}" opacity="0.16"/>
     </g>
-    <g opacity="0.35" fill="${accent}">
-      <circle cx="120" cy="180" r="2"/>
-      <circle cx="210" cy="120" r="1.5"/>
-      <circle cx="80" cy="420" r="1.4"/>
-      <circle cx="260" cy="520" r="2"/>
-      <circle cx="160" cy="760" r="1.6"/>
-      <circle cx="90" cy="900" r="1.3"/>
-      <circle cx="300" cy="300" r="1.2"/>
+    <g transform="translate(608 64) rotate(12)">
+      <path d="M-10 248 C-16 292 -8 328 0 352 C8 328 16 292 10 248 Z" fill="#fb923c" opacity="0.55"/>
+      <path d="M-5 248 C-8 280 -4 304 0 322 C4 304 8 280 5 248 Z" fill="#ffedd5" opacity="0.8"/>
+      <path d="M-15 58 L-34 92 L-13 86 Z" fill="#9aa8b8"/>
+      <path d="M15 58 L34 92 L13 86 Z" fill="#9aa8b8"/>
+      <path d="M-15 168 L-36 206 L-13 198 Z" fill="#6b7c8d"/>
+      <path d="M15 168 L36 206 L13 198 Z" fill="#6b7c8d"/>
+      <path d="M-15 52 C-15 18 -9 4 0 -14 C9 4 15 18 15 52 L15 232 C15 244 9 250 0 250 C-9 250 -15 244 -15 232 Z" fill="#e6edf4"/>
+      <path d="M2 -12 C10 6 15 20 15 52 L15 232 C15 244 9 250 2 250 Z" fill="#7d8b9a"/>
+      <path d="M-15 52 C-15 18 -9 4 0 -14 L0 250 C-9 250 -15 244 -15 232 Z" fill="#f8fafc" opacity="0.35"/>
+      <path d="M-15 168 L15 168 L15 232 C15 244 9 250 0 250 C-9 250 -15 244 -15 232 Z" fill="#111827" opacity="0.72"/>
+      <rect x="-15" y="96" width="30" height="2" fill="#64748b" opacity="0.65"/>
+      <rect x="-15" y="132" width="30" height="2" fill="#64748b" opacity="0.5"/>
+      <rect x="-15" y="168" width="30" height="2" fill="#64748b" opacity="0.45"/>
     </g>`;
 }
 
@@ -80,19 +91,26 @@ export function tradeShareSvg(props: TradeShareArtProps): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="1080" viewBox="0 0 720 1080">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#07111f"/>
-      <stop offset="0.55" stop-color="#0b1220"/>
-      <stop offset="1" stop-color="#12304a"/>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0" stop-color="#020617"/>
+      <stop offset="0.42" stop-color="#071525"/>
+      <stop offset="0.78" stop-color="#0b1c33"/>
+      <stop offset="1" stop-color="#16324f"/>
     </linearGradient>
-    <radialGradient id="glow" cx="70%" cy="62%" r="45%">
-      <stop offset="0" stop-color="${accent}" stop-opacity="0.35"/>
+    <radialGradient id="glow" cx="78%" cy="28%" r="42%">
+      <stop offset="0" stop-color="${accent}" stop-opacity="0.22"/>
       <stop offset="1" stop-color="${accent}" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="readout" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#020617" stop-opacity="0"/>
+      <stop offset="0.35" stop-color="#020617" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#020617" stop-opacity="0.82"/>
+    </linearGradient>
   </defs>
   <rect width="720" height="1080" rx="36" fill="url(#sky)"/>
   <rect width="720" height="1080" fill="url(#glow)"/>
-  ${rocket(accent)}
+  ${launchScene(accent)}
+  <rect x="0" y="730" width="720" height="350" fill="url(#readout)"/>
   <text x="56" y="78" fill="#94a3b8" font-size="22" letter-spacing="6" font-family="Segoe UI, sans-serif">CHARTDESK</text>
   <text x="56" y="168" fill="#f8fafc" font-size="42" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">${title}</text>
   <text x="56" y="${168 + lines.length * 50 + 18}" fill="#94a3b8" font-size="24" font-family="Segoe UI, Malgun Gothic, sans-serif">${xml(props.meta)}</text>
