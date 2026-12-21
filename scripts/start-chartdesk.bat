@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 REM ChartDesk launcher. Fast-forward cursor/chartdesk-desktop, then start Next.js
 REM with no console, wait for /api/bootstrap, and open Chrome/Edge in --app= mode.
 REM A double-click from an old shortcut closes its console and continues hidden.
@@ -123,14 +123,30 @@ if not exist "data\" mkdir data
 wscript //nologo "%~dp0chartdesk-launch.vbs" server
 
 set /a "TRIES=0"
+set "RESCANNED=0"
 :wait_ready
 set /a "TRIES+=1"
-if %TRIES% GTR 90 goto fail_boot
-powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -Uri '%BOOT_URL%' -TimeoutSec 2; if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 300) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
-if errorlevel 1 (
-  timeout /t 1 /nobreak >nul
-  goto wait_ready
-)
+if !TRIES! GTR 90 goto fail_boot
+REM Exit code is the HTTP status. 1 means the server is not accepting connections yet.
+powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -Uri '%BOOT_URL%' -TimeoutSec 2; exit $r.StatusCode } catch { $resp = $_.Exception.Response; if ($resp) { exit [int]$resp.StatusCode } else { exit 1 } }" >nul 2>&1
+if not errorlevel 200 goto still_down
+if not errorlevel 300 goto boot_ok
+REM Turbopack on Windows can finish "Ready" with API routes missing for the
+REM whole process. A file event under src\app makes it read them again.
+if "!RESCANNED!"=="0" if !TRIES! GEQ 4 goto rescan_routes
+goto still_down
+
+:rescan_routes
+set "RESCANNED=1"
+powershell -NoProfile -Command "(Get-Item -LiteralPath 'src\app\page.tsx').LastWriteTime = Get-Date" >nul 2>&1
+timeout /t 5 /nobreak >nul
+goto wait_ready
+
+:still_down
+timeout /t 1 /nobreak >nul
+goto wait_ready
+
+:boot_ok
 
 set "OPENED="
 if defined CHROME (
@@ -171,11 +187,11 @@ set "ALERT=Node.js was not found. Install Node.js LTS, then open ChartDesk again
 goto fail_alert
 
 :fail_npm
-set "ALERT=ChartDesk could not install dependencies. See data\chartdesk-server.log after the next try, or run npm install in the ChartDesk folder."
+set "ALERT=ChartDesk could not install dependencies. See data/chartdesk-npm.log in the ChartDesk folder, or run npm install there."
 goto fail_alert
 
 :fail_boot
-set "ALERT=ChartDesk did not finish starting. See data\chartdesk-server.log in the ChartDesk folder."
+set "ALERT=ChartDesk did not finish starting. See data/chartdesk-server.log in the ChartDesk folder."
 goto fail_alert
 
 :fail_alert
