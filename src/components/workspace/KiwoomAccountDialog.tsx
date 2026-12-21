@@ -194,7 +194,10 @@ function TradePnlCard({
     card.currency === "USD" && rate != null && card.pnl != null ? card.pnl * rate : null;
   const art = {
     title: card.title,
-    meta: `${card.code} · ${card.when}`,
+    ticker: card.code,
+    timestamp: card.when,
+    marketLabel: (card.currency ?? "KRW") === "USD" ? "US STOCK" : "KR STOCK",
+    sideLabel: "LONG",
     pctLabel: pct(card.ret),
     pnlLabel: priceText(card.currency, card.pnl),
     wonLabel: won != null ? krw(won) : null,
@@ -203,6 +206,7 @@ function TradePnlCard({
       ["현재가", priceText(card.currency, card.last)],
       ["수량", `${card.qty.toLocaleString("ko-KR")}주`],
     ] as Array<[string, string]>,
+    returnPct: card.ret,
     positive: up,
     negative: down,
   };
@@ -220,7 +224,7 @@ function TradePnlCard({
       className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
-      <div className="flex w-[min(390px,100%)] flex-col" onClick={(ev) => ev.stopPropagation()}>
+      <div className="flex w-[min(720px,100%)] flex-col" onClick={(ev) => ev.stopPropagation()}>
         <TradeShareArt {...art} />
         <div className="mt-3 flex gap-2">
           <button
