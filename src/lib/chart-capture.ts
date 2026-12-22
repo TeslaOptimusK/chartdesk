@@ -174,16 +174,21 @@ export async function captureChartScreen(root: HTMLElement): Promise<HTMLCanvasE
   return canvas;
 }
 
-export async function saveChartScreen(root: HTMLElement, filename: string): Promise<"copied" | "saved"> {
+export async function chartScreenBlob(root: HTMLElement): Promise<Blob> {
   const canvas = await captureChartScreen(root);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("png");
+  return blob;
+}
+
+export async function saveChartScreen(root: HTMLElement, filename: string, blob?: Blob): Promise<"copied" | "saved"> {
+  const png = blob ?? (await chartScreenBlob(root));
   try {
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
   } catch {
     /* download still happens */
   }
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(png);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;

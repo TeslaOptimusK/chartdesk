@@ -210,13 +210,13 @@ async function lookupIpForBridge(): Promise<string | null> {
   return lookupOutboundIp();
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         reject(new Error("too_large"));
         req.destroy();
         return;
@@ -226,6 +226,43 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
+}
+
+async function serveChartAnalyze(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+  if (!tokenMatches(bearer(req.headers.authorization ?? null), token)) {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "unauthorized" }));
+    return;
+  }
+  let payload: { ticker?: string; timeframe?: string; pngBase64?: string } | null = null;
+  try {
+    payload = JSON.parse(await readBody(req, 9 * 1024 * 1024)) as {
+      ticker?: string;
+      timeframe?: string;
+      pngBase64?: string;
+    };
+  } catch {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
+    return;
+  }
+  const ticker = payload?.ticker?.trim() ?? "";
+  const timeframe = payload?.timeframe?.trim() ?? "";
+  if (!ticker || !timeframe || !payload?.pngBase64) {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
+    return;
+  }
+  try {
+    const { analyzeChartWithGrok, pngFromBase64 } = await import("@/lib/chart-grok");
+    const text = await analyzeChartWithGrok(pngFromBase64(payload.pngBase64), ticker, timeframe);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ text }));
+  } catch (err) {
+    const message = err instanceof Error && err.name === "ChartGrokError" ? err.message : "차트 분석에 실패했습니다";
+    res.writeHead(502, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: message }));
+  }
 }
 
 async function dispatchLive(call: BridgeCall): Promise<BridgePage> {
@@ -262,7 +299,12 @@ export function listenKiwoomBridge(): void {
 }
 
 async function serveBridge(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
-  if (req.method !== "POST" || (req.url ?? "").split("?")[0] !== "/v1/call") {
+  const path = (req.url ?? "").split("?")[0];
+  if (req.method === "POST" && path === "/v1/chart-analyze") {
+    await serveChartAnalyze(req, res, token);
+    return;
+  }
+  if (req.method !== "POST" || path !== "/v1/call") {
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
     return;

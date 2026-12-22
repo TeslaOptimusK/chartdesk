@@ -25,7 +25,7 @@ import { retainChartQuote, useQuotesStore } from "@/lib/quotes-store";
 import { ExchangeMark } from "@/components/market/ExchangeMark";
 import { LiveQuoteBadge } from "@/components/market/LiveQuoteBadge";
 import { alignSeedDrawings } from "@/lib/seed";
-import { chartCaptureFilename, saveChartScreen } from "@/lib/chart-capture";
+import { chartCaptureFilename, chartScreenBlob, saveChartScreen } from "@/lib/chart-capture";
 import { applyLiveCandle } from "@/lib/market-data/mock-adapter";
 import { subscribeChartStream } from "@/lib/market-stream";
 
@@ -518,27 +518,46 @@ export function SymbolChartPane({
   const paneRef = useRef<HTMLDivElement>(null);
   const seenSnapshotTick = useRef(snapshotTick);
   const [captureMsg, setCaptureMsg] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<string | null>(null);
 
   useEffect(() => {
     if (snapshotTick === seenSnapshotTick.current) return;
     seenSnapshotTick.current = snapshotTick;
     if (!interactive || !active || !paneRef.current) return;
     const root = paneRef.current;
+    const ticker = symbol?.ticker ?? symbolId;
     const tf = customIntervalMinutes ? `${customIntervalMinutes}m` : timeframe;
     let cancelled = false;
-    void saveChartScreen(root, chartCaptureFilename(symbol?.ticker ?? symbolId, tf))
-      .then(() => {
-        if (!cancelled) setCaptureMsg("차트 화면을 저장했습니다");
-      })
-      .catch(() => {
-        if (!cancelled) setCaptureMsg("차트 화면 저장에 실패했습니다");
-      });
-    const timer = window.setTimeout(() => {
-      if (!cancelled) setCaptureMsg(null);
-    }, 2200);
+    setAnalysis(null);
+    setCaptureMsg("차트 화면을 저장하고 미니PC Grok이 분석하는 중");
+    void (async () => {
+      try {
+        const blob = await chartScreenBlob(root);
+        await saveChartScreen(root, chartCaptureFilename(ticker, tf), blob);
+        const pngBase64 = await blobToBase64(blob);
+        const res = await fetch("/api/chart-analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticker, timeframe: tf, pngBase64 }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+        if (cancelled) return;
+        if (!res.ok || !data.text) {
+          setCaptureMsg(null);
+          setAnalysis(data.error || "차트 분석에 실패했습니다");
+          return;
+        }
+        setCaptureMsg(null);
+        setAnalysis(data.text);
+      } catch {
+        if (!cancelled) {
+          setCaptureMsg(null);
+          setAnalysis("차트 분석에 실패했습니다");
+        }
+      }
+    })();
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, [active, interactive, snapshotTick, symbol?.ticker, symbolId, timeframe, customIntervalMinutes]);
 
@@ -691,6 +710,31 @@ export function SymbolChartPane({
           {captureMsg}
         </div>
       )}
+      {analysis && (
+        <div
+          data-capture-ignore="1"
+          className="absolute bottom-3 left-3 right-3 z-40 max-h-[42%] overflow-auto rounded-xl border border-white/10 bg-[#0b1220]/95 p-3 text-sm text-white shadow-2xl"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-white/70">차트 분석 · 미니PC Grok</div>
+            <button
+              type="button"
+              className="text-xs text-white/60"
+              onClick={() => setAnalysis(null)}
+            >
+              닫기
+            </button>
+          </div>
+          <p className="whitespace-pre-wrap leading-relaxed">{analysis}</p>
+        </div>
+      )}
     </div>
   );
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
 }
