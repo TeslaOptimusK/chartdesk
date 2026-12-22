@@ -61,7 +61,11 @@ async function forwardChartAnalysis(
   }
   const payload = (await res.json().catch(() => null)) as { text?: string; error?: string } | null;
   if (!res.ok || !payload?.text) {
-    throw new ChartGrokError(payload?.error || "미니PC Grok 분석에 실패했습니다");
+    const raw = payload?.error?.trim() ?? "";
+    if (res.status === 404 || raw === "not_found") {
+      throw new ChartGrokError("미니PC ChartDesk가 아직 차트 분석을 받지 못합니다. 미니PC에서 ChartDesk를 다시 켜 주세요");
+    }
+    throw new ChartGrokError(raw || "미니PC Grok 분석에 실패했습니다");
   }
   return payload.text;
 }
