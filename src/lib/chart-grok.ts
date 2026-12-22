@@ -21,12 +21,14 @@ export function chartAnalysisPrompt(ticker: string, timeframe: string): string {
   return [
     `chart-data.json 은 ChartDesk가 계산한 차트 숫자다. 종목 ${safeTicker}, 봉 ${safeTf}.`,
     "파일에 있는 봉, 지지와 저항, 오버랩, 피보나치, 오더블록, 신호만 근거로 지금 차트 상황을 한국어로 설명하라.",
-    "가격은 파일의 숫자를 그대로 쓰고, 그림에서 눈대중으로 읽지 마라.",
-    "순서는 추세, 지지와 저항, 오버랩과 피보나치, 오더블록, 거래량, 신호다.",
+    "주식을 잘 모르는 사람에게 말하듯, 쉬운 말로 짧게 설명하라.",
+    "지지, 저항, 피보나치, 오더블록 같은 말은 처음 나올 때 한 줄로 뜻을 풀어라.",
+    "가격과 비율은 소수점 둘째 자리까지만 써라. 예: 391.54.",
+    "순서는 요즘 가격이 어느 쪽으로 움직이는지, 버티거나 막히는 가격, 거래량, 눈에 띄는 신호다.",
     "매수와 매도 지시, 목표가, 투자 권유는 쓰지 마라.",
     "파일에 없는 가격이나 뉴스는 만들지 마라.",
-    "파일을 읽는 과정은 쓰지 말고, 분석 문장만 답하라.",
-    "8문장 이내로 답하라.",
+    "파일을 읽는 과정은 쓰지 말고, 설명 문장만 답하라.",
+    "6문장 이내로 답하라.",
   ].join("\n");
 }
 
@@ -36,13 +38,17 @@ export function grokCliPath(): string {
   return path.join(process.env.USERPROFILE || process.env.HOME || "", ".grok", "bin", "grok.exe");
 }
 
+export function roundLongDecimals(text: string): string {
+  return text.replace(/\d+\.\d{3,}/g, (match) => Number(match).toFixed(2));
+}
+
 function grokModel(): string {
   return process.env.CHART_GROK_MODEL?.trim() || "grok-4.6";
 }
 
 function cleanGrokText(stdout: string, stderr: string): string {
   const text = stdout.replace(/\u001b\[[0-9;]*m/g, "").trim();
-  if (text) return text.slice(0, 4000);
+  if (text) return roundLongDecimals(text).slice(0, 4000);
   const err = stderr.replace(/\u001b\[[0-9;]*m/g, "").trim();
   if (/not signed in|not authenticated/i.test(err)) {
     throw new ChartGrokError("미니PC Grok에 로그인되어 있지 않습니다. 미니PC에서 grok login 을 실행하세요");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildChartAnalysisFacts, parseChartAnalysisFacts } from "../chart-analysis-facts";
-import { chartAnalysisPrompt } from "../chart-grok";
+import { chartAnalysisPrompt, roundLongDecimals } from "../chart-grok";
 
 describe("chart grok analysis input", () => {
   it("asks for a reading from chart numbers and refuses trade instructions", () => {
@@ -10,7 +10,9 @@ describe("chart grok analysis input", () => {
     assert.match(prompt, /chart-data\.json/);
     assert.match(prompt, /매수와 매도 지시/);
     assert.match(prompt, /피보나치/);
-    assert.match(prompt, /분석 문장만/);
+    assert.match(prompt, /설명 문장만/);
+    assert.match(prompt, /소수점 둘째 자리/);
+    assert.match(prompt, /주식을 잘 모르는 사람/);
   });
 
   it("keeps zone prices and recent candles in the analysis facts", () => {
@@ -19,7 +21,7 @@ describe("chart grok analysis input", () => {
       timeframe: "D",
       candles: [
         { time: 1, open: 10, high: 12, low: 9, close: 11, volume: 100 },
-        { time: 2, open: 11, high: 13, low: 10, close: 12.5, volume: 140 },
+        { time: 2, open: 11.126, high: 13.004, low: 10.555, close: 12.567, volume: 140.4 },
       ],
       zones: [
         {
@@ -41,7 +43,9 @@ describe("chart grok analysis input", () => {
       ],
       signals: [],
     });
-    assert.equal(facts.lastClose, 12.5);
+    assert.equal(facts.lastClose, 12.57);
+    assert.equal(facts.candles[1]?.high, 13);
+    assert.equal(roundLongDecimals("종가 391.5400085449219, 비율 0.618"), "종가 391.54, 비율 0.62");
     assert.equal(facts.zones[0]?.priceTop, 221.97);
     assert.equal(facts.zones[0]?.stopPrice, 216.2);
     assert.equal(parseChartAnalysisFacts(facts)?.ticker, "TSLA");

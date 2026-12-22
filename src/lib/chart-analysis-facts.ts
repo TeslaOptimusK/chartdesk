@@ -34,6 +34,11 @@ export interface ChartAnalysisFacts {
   signals: Array<{ label: string; price: number; time: number; rule: string }>;
 }
 
+export function roundChartNumber(value: number): number {
+  if (!Number.isFinite(value)) return value;
+  return Math.round(value * 100) / 100;
+}
+
 const CANDLE_LIMIT = 80;
 const ZONE_LIMIT = 40;
 const SIGNAL_LIMIT = 12;
@@ -47,11 +52,11 @@ export function buildChartAnalysisFacts(input: {
 }): ChartAnalysisFacts {
   const candles = input.candles.slice(-CANDLE_LIMIT).map((candle) => ({
     time: candle.time,
-    open: candle.open,
-    high: candle.high,
-    low: candle.low,
-    close: candle.close,
-    volume: candle.volume,
+    open: roundChartNumber(candle.open),
+    high: roundChartNumber(candle.high),
+    low: roundChartNumber(candle.low),
+    close: roundChartNumber(candle.close),
+    volume: Math.round(candle.volume),
   }));
   const last = candles[candles.length - 1];
   return {
@@ -62,19 +67,19 @@ export function buildChartAnalysisFacts(input: {
     zones: input.zones.slice(-ZONE_LIMIT).map((zone) => ({
       kind: zone.kind,
       bias: zone.bias,
-      priceTop: zone.priceTop,
-      priceBottom: zone.priceBottom,
+      priceTop: roundChartNumber(zone.priceTop),
+      priceBottom: roundChartNumber(zone.priceBottom),
       invalidated: zone.invalidated,
       touched: zone.touched,
-      stopPrice: zone.stopPrice ?? null,
+      stopPrice: zone.stopPrice == null ? null : roundChartNumber(zone.stopPrice),
       fibLevels: (zone.fibLevels ?? []).map((level) => ({
-        ratio: level.ratio,
-        price: level.price,
+        ratio: roundChartNumber(level.ratio),
+        price: roundChartNumber(level.price),
       })),
     })),
     signals: input.signals.slice(-SIGNAL_LIMIT).map((signal) => ({
       label: signal.label,
-      price: signal.price,
+      price: roundChartNumber(signal.price),
       time: signal.time,
       rule: signal.rule,
     })),
@@ -88,5 +93,34 @@ export function parseChartAnalysisFacts(value: unknown): ChartAnalysisFacts | nu
   const timeframe = typeof row.timeframe === "string" ? row.timeframe.trim() : "";
   if (!ticker || !timeframe || !Array.isArray(row.candles) || row.candles.length === 0) return null;
   if (row.candles.length > 200) return null;
-  return value as ChartAnalysisFacts;
+  return roundFacts(value as ChartAnalysisFacts);
+}
+
+function roundFacts(facts: ChartAnalysisFacts): ChartAnalysisFacts {
+  return {
+    ...facts,
+    lastClose: facts.lastClose == null ? null : roundChartNumber(facts.lastClose),
+    candles: facts.candles.map((candle) => ({
+      ...candle,
+      open: roundChartNumber(candle.open),
+      high: roundChartNumber(candle.high),
+      low: roundChartNumber(candle.low),
+      close: roundChartNumber(candle.close),
+      volume: Math.round(candle.volume),
+    })),
+    zones: (facts.zones ?? []).map((zone) => ({
+      ...zone,
+      priceTop: roundChartNumber(zone.priceTop),
+      priceBottom: roundChartNumber(zone.priceBottom),
+      stopPrice: zone.stopPrice == null ? null : roundChartNumber(zone.stopPrice),
+      fibLevels: (zone.fibLevels ?? []).map((level) => ({
+        ratio: roundChartNumber(level.ratio),
+        price: roundChartNumber(level.price),
+      })),
+    })),
+    signals: (facts.signals ?? []).map((signal) => ({
+      ...signal,
+      price: roundChartNumber(signal.price),
+    })),
+  };
 }
