@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildChartAnalysisFacts, parseChartAnalysisFacts } from "../chart-analysis-facts";
-import { chartAnalysisPrompt, chartFollowUpPrompt, roundLongDecimals, stripGrokPreamble } from "../chart-grok";
+import { chartAnalysisPrompt, chartFollowUpPrompt, isGrokProcessOnly, roundLongDecimals, stripGrokPreamble } from "../chart-grok";
 
 describe("chart grok analysis input", () => {
   it("asks for a reading from chart numbers and refuses trade instructions", () => {
@@ -28,6 +28,17 @@ describe("chart grok analysis input", () => {
       "I'll read the chart and follow-up files, then answer the question in plain language.\n\n지금 종가는 134.93입니다."
     );
     assert.equal(text, "지금 종가는 134.93입니다.");
+    assert.equal(
+      stripGrokPreamble("차트 숫자만 보고 설명하겠습니다.\n\nSPCX 종가는 150.35입니다."),
+      "SPCX 종가는 150.35입니다."
+    );
+  });
+
+  it("treats a leftover file-check sentence as an unfinished analysis", () => {
+    assert.equal(isGrokProcessOnly("파일 구조와 차트 용어가 어떻게 쓰이는지 더 확인하겠습니다."), true);
+    assert.equal(isGrokProcessOnly("JSON이 한 줄이라 잘렸을 수 있어, 같은 폴더의 다른 차트 파일도 확인합니다."), true);
+    assert.equal(isGrokProcessOnly("NVDA 일봉 종가는 134.93입니다. 바로 위 저항은 139.11입니다."), false);
+    assert.match(chartAnalysisPrompt("SPCX", "D"), /다른 파일은 찾지 마라/);
   });
 
   it("keeps zone prices and recent candles in the analysis facts", () => {
