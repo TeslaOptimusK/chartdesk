@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { analyzeChartWithGrok, pngFromBase64 } from "@/lib/chart-grok";
+import { parseChartAnalysisFacts } from "@/lib/chart-analysis-facts";
+import { analyzeChartWithGrok } from "@/lib/chart-grok";
 
 export async function serveChartAnalyze(
   req: IncomingMessage,
@@ -13,27 +14,22 @@ export async function serveChartAnalyze(
     res.end(JSON.stringify({ error: "unauthorized" }));
     return;
   }
-  let payload: { ticker?: string; timeframe?: string; pngBase64?: string } | null = null;
+  let payload: { facts?: unknown } | null = null;
   try {
-    payload = JSON.parse(await readBody(req, 9 * 1024 * 1024)) as {
-      ticker?: string;
-      timeframe?: string;
-      pngBase64?: string;
-    };
+    payload = JSON.parse(await readBody(req, 2 * 1024 * 1024)) as { facts?: unknown };
   } catch {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
     return;
   }
-  const ticker = payload?.ticker?.trim() ?? "";
-  const timeframe = payload?.timeframe?.trim() ?? "";
-  if (!ticker || !timeframe || !payload?.pngBase64) {
+  const facts = parseChartAnalysisFacts(payload?.facts);
+  if (!facts) {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
     return;
   }
   try {
-    const text = await analyzeChartWithGrok(pngFromBase64(payload.pngBase64), ticker, timeframe);
+    const text = await analyzeChartWithGrok(facts);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ text }));
   } catch (err) {

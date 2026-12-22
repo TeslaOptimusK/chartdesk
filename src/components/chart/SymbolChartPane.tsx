@@ -9,6 +9,7 @@ import { resampleCandles, timeframeSeconds } from "@/lib/chart-time";
 import { appendExtendedSessionBars } from "@/lib/extended-hours";
 import { buildEventMarkers } from "@/lib/phase2-data";
 import {
+  DEFAULT_EASY_TOGGLES,
   detectEasyOverlayZones,
   zonesInsideCandleRange,
   SCALP_STRUCTURE_TF,
@@ -25,7 +26,8 @@ import { retainChartQuote, useQuotesStore } from "@/lib/quotes-store";
 import { ExchangeMark } from "@/components/market/ExchangeMark";
 import { LiveQuoteBadge } from "@/components/market/LiveQuoteBadge";
 import { alignSeedDrawings } from "@/lib/seed";
-import { chartCaptureFilename, chartScreenBlob, saveChartScreen } from "@/lib/chart-capture";
+import { chartCaptureFilename, saveChartScreen } from "@/lib/chart-capture";
+import { buildChartAnalysisFacts } from "@/lib/chart-analysis-facts";
 import { applyLiveCandle } from "@/lib/market-data/mock-adapter";
 import { subscribeChartStream } from "@/lib/market-stream";
 
@@ -528,38 +530,70 @@ export function SymbolChartPane({
     const ticker = symbol?.ticker ?? symbolId;
     const tf = customIntervalMinutes ? `${customIntervalMinutes}m` : timeframe;
     let cancelled = false;
-    setAnalysis(null);
-    setCaptureMsg("차트 화면을 저장하고 미니PC Grok이 분석하는 중");
-    void (async () => {
-      try {
-        const blob = await chartScreenBlob(root);
-        await saveChartScreen(root, chartCaptureFilename(ticker, tf), blob);
-        const pngBase64 = await blobToBase64(blob);
-        const res = await fetch("/api/chart-analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ticker, timeframe: tf, pngBase64 }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-        if (cancelled) return;
-        if (!res.ok || !data.text) {
-          setCaptureMsg(null);
-          setAnalysis(data.error || "차트 분석에 실패했습니다");
-          return;
-        }
-        setCaptureMsg(null);
-        setAnalysis(data.text);
-      } catch {
-        if (!cancelled) {
-          setCaptureMsg(null);
-          setAnalysis("차트 분석에 실패했습니다");
-        }
-      }
-    })();
+    void saveChartScreen(root, chartCaptureFilename(ticker, tf))
+      .then(() => {
+        if (!cancelled) setCaptureMsg("차트 화면을 저장했습니다");
+      })
+      .catch(() => {
+        if (!cancelled) setCaptureMsg("차트 화면 저장에 실패했습니다");
+      });
+    const timer = window.setTimeout(() => {
+      if (!cancelled) setCaptureMsg(null);
+    }, 2200);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [active, interactive, snapshotTick, symbol?.ticker, symbolId, timeframe, customIntervalMinutes]);
+
+  const runAnalysis = async () => {
+    if (!interactive || processedCandles.length === 0) {
+      setAnalysis("분석할 차트 데이터가 없습니다");
+      return;
+    }
+    const ticker = symbol?.ticker ?? symbolId;
+    const tf = customIntervalMinutes ? `${customIntervalMinutes}m` : timeframe;
+    const ltfSec = timeframeSeconds((customIntervalMinutes ? "5" : timeframe) as Timeframe);
+    const htfSec = timeframeSeconds(structureTf);
+    const structureCandles =
+      htfSec > ltfSec ? resampleCandles(processedCandles, htfSec) : processedCandles;
+    const toggles = easyOverlayEnabled ? easyOverlayToggles : DEFAULT_EASY_TOGGLES;
+    const zones = zonesInsideCandleRange(
+      detectEasyOverlayZones(
+        processedCandles,
+        structureCandles.length >= 10 ? structureCandles : null,
+        { confluenceThreshold: toggles.confluence ? 2 : 1 },
+        toggles
+      ),
+      processedCandles
+    );
+    const signals = collapseEntrySignalsForDisplay(detectEntrySignals(processedCandles), {
+      lastBarIndex: processedCandles.length - 1,
+    });
+    setAnalysis(null);
+    setCaptureMsg("미니PC Grok이 차트 숫자를 분석하는 중");
+    try {
+      const res = await fetch("/api/chart-analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          facts: buildChartAnalysisFacts({
+            ticker,
+            timeframe: tf,
+            candles: processedCandles,
+            zones,
+            signals,
+          }),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+      setCaptureMsg(null);
+      setAnalysis(!res.ok || !data.text ? data.error || "차트 분석에 실패했습니다" : data.text);
+    } catch {
+      setCaptureMsg(null);
+      setAnalysis("차트 분석에 실패했습니다");
+    }
+  };
 
   return (
     <div
@@ -607,13 +641,29 @@ export function SymbolChartPane({
             </button>
           )}
         </div>
-        <span>
-          {customIntervalMinutes
-            ? `${customIntervalMinutes}분`
-            : timeframe === "D"
-              ? "일봉"
-              : `${timeframe}분`}
-          {replayActive ? " · 리플레이" : ""}
+        <span className="flex shrink-0 items-center gap-2">
+          {interactive && (
+            <button
+              type="button"
+              data-capture-ignore="1"
+              data-feature="chart.analyze"
+              className="rounded border border-[var(--workspace-border)] px-2 py-0.5 text-[11px] text-[var(--workspace-fg)] hover:bg-[var(--workspace-elevated)]"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                void runAnalysis();
+              }}
+            >
+              분석
+            </button>
+          )}
+          <span>
+            {customIntervalMinutes
+              ? `${customIntervalMinutes}분`
+              : timeframe === "D"
+                ? "일봉"
+                : `${timeframe}분`}
+            {replayActive ? " · 리플레이" : ""}
+          </span>
         </span>
       </div>
       {loading && (
@@ -732,9 +782,3 @@ export function SymbolChartPane({
   );
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}

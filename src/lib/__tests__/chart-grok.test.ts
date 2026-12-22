@@ -1,21 +1,50 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chartAnalysisPrompt, pngFromBase64 } from "../chart-grok";
-
-const PNG_1X1 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+import { buildChartAnalysisFacts, parseChartAnalysisFacts } from "../chart-analysis-facts";
+import { chartAnalysisPrompt } from "../chart-grok";
 
 describe("chart grok analysis input", () => {
-  it("asks for a situation reading and refuses trade instructions", () => {
+  it("asks for a reading from chart numbers and refuses trade instructions", () => {
     const prompt = chartAnalysisPrompt("TSLA", "D");
     assert.match(prompt, /TSLA/);
+    assert.match(prompt, /chart-data\.json/);
     assert.match(prompt, /매수와 매도 지시/);
-    assert.match(prompt, /chart\.png/);
+    assert.match(prompt, /피보나치/);
+    assert.match(prompt, /분석 문장만/);
   });
 
-  it("accepts a PNG and rejects other bytes", () => {
-    const png = pngFromBase64(PNG_1X1);
-    assert.equal(png.subarray(1, 4).toString("ascii"), "PNG");
-    assert.throws(() => pngFromBase64(Buffer.from("not-a-png").toString("base64")));
+  it("keeps zone prices and recent candles in the analysis facts", () => {
+    const facts = buildChartAnalysisFacts({
+      ticker: "TSLA",
+      timeframe: "D",
+      candles: [
+        { time: 1, open: 10, high: 12, low: 9, close: 11, volume: 100 },
+        { time: 2, open: 11, high: 13, low: 10, close: 12.5, volume: 140 },
+      ],
+      zones: [
+        {
+          id: "ob1",
+          kind: "ob",
+          bias: "bullish",
+          priceTop: 221.97,
+          priceBottom: 218.4,
+          startTime: 1,
+          endTime: 2,
+          extendFrom: 2,
+          invalidated: false,
+          score: 1,
+          stopPrice: 216.2,
+          barIndex: 1,
+          htfOverlap: false,
+          touched: true,
+        },
+      ],
+      signals: [],
+    });
+    assert.equal(facts.lastClose, 12.5);
+    assert.equal(facts.zones[0]?.priceTop, 221.97);
+    assert.equal(facts.zones[0]?.stopPrice, 216.2);
+    assert.equal(parseChartAnalysisFacts(facts)?.ticker, "TSLA");
+    assert.equal(parseChartAnalysisFacts({ ticker: "TSLA" }), null);
   });
 });

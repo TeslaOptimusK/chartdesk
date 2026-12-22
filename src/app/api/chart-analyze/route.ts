@@ -1,29 +1,24 @@
 import { NextResponse } from "next/server";
-import { analyzeChartWithGrok, ChartGrokError, pngFromBase64 } from "@/lib/chart-grok";
+import { parseChartAnalysisFacts } from "@/lib/chart-analysis-facts";
+import { analyzeChartWithGrok, ChartGrokError } from "@/lib/chart-grok";
 import { kiwoomBridgeClient } from "@/lib/kiwoom/bridge";
 
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as {
-    ticker?: string;
-    timeframe?: string;
-    pngBase64?: string;
-  } | null;
-  const ticker = body?.ticker?.trim() ?? "";
-  const timeframe = body?.timeframe?.trim() ?? "";
-  if (!ticker || !timeframe || !body?.pngBase64) {
+  const body = (await req.json().catch(() => null)) as { facts?: unknown } | null;
+  const facts = parseChartAnalysisFacts(body?.facts);
+  if (!facts) {
     return NextResponse.json({ error: "차트 분석 요청이 올바르지 않습니다" }, { status: 400 });
   }
 
   try {
-    const png = pngFromBase64(body.pngBase64);
     const bridge = kiwoomBridgeClient();
     if (bridge) {
-      const text = await forwardChartAnalysis(bridge.url, bridge.token, ticker, timeframe, body.pngBase64);
+      const text = await forwardChartAnalysis(bridge.url, bridge.token, facts);
       return NextResponse.json({ text, via: "minipc" });
     }
-    const text = await analyzeChartWithGrok(png, ticker, timeframe);
+    const text = await analyzeChartWithGrok(facts);
     return NextResponse.json({ text, via: "local" });
   } catch (err) {
     const message = err instanceof ChartGrokError ? err.message : "차트 분석에 실패했습니다";
@@ -34,9 +29,7 @@ export async function POST(req: Request) {
 async function forwardChartAnalysis(
   base: string,
   token: string,
-  ticker: string,
-  timeframe: string,
-  pngBase64: string
+  facts: NonNullable<ReturnType<typeof parseChartAnalysisFacts>>
 ): Promise<string> {
   let endpoint: URL;
   try {
@@ -52,7 +45,7 @@ async function forwardChartAnalysis(
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ ticker, timeframe, pngBase64 }),
+      body: JSON.stringify({ facts }),
       cache: "no-store",
       signal: AbortSignal.timeout(125_000),
     });
