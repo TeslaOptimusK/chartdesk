@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Time } from "lightweight-charts";
 import type { ChartApiBundle } from "@/components/chart/DrawingOverlay";
 import type { EasyOverlayToggles, EasyZone } from "@/lib/easychart";
@@ -26,9 +26,15 @@ export function PatternOverlay({
   className,
 }: PatternOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hits, setHits] = useState<TagHit[]>([]);
   const [explain, setExplain] = useState<string | null>(null);
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [tipPos, setTipPos] = useState<{ left: number; top: number } | null>(null);
 
   const anyOn =
     toggles.ob ||
@@ -96,21 +102,50 @@ export function PatternOverlay({
     };
   }, [chartApi, zones, toggles, showStopLines, selectedId]);
 
+  const clearSelection = () => {
+    setSelectedId(null);
+    setExplain(null);
+    setSelectedLabel(null);
+    setAnchor(null);
+    setTipPos(null);
+  };
+
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setSelectedId(null);
-      setExplain(null);
+      clearSelection();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId]);
 
+  const tipAnchor = explain && anchor ? anchor : hover;
+  const tipKey = explain ? `${selectedLabel ?? ""}:${explain}` : hover?.text ?? "";
+
+  useLayoutEffect(() => {
+    const tip = tipRef.current;
+    if (!tipAnchor || !tip) {
+      setTipPos(null);
+      return;
+    }
+    const box = tip.getBoundingClientRect();
+    const host = overlayRef.current?.getBoundingClientRect();
+    const gap = 18;
+    let left = tipAnchor.x - box.width / 2;
+    let top = tipAnchor.y - box.height - gap;
+    if (top < 4) top = tipAnchor.y + 22;
+    const minLeft = (host?.left ?? 0) + 4;
+    const maxLeft = (host?.right ?? window.innerWidth) - box.width - 4;
+    left = Math.min(Math.max(left, minLeft), Math.max(minLeft, maxLeft));
+    top = Math.min(Math.max(top, 4), Math.max(4, window.innerHeight - box.height - 4));
+    setTipPos((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
+  }, [tipAnchor, tipKey]);
+
   if (!anyOn) return null;
 
   return (
-    <div className={cn("pointer-events-none absolute inset-0 z-[11]", className)}>
+    <div ref={overlayRef} className={cn("pointer-events-none absolute inset-0 z-[11]", className)}>
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full"
@@ -122,41 +157,58 @@ export function PatternOverlay({
           key={`${hit.zoneId}-${hit.text}-${hit.top}`}
           type="button"
           data-capture-ignore="1"
-          title={hit.explain}
           aria-label={hit.text}
           className="pointer-events-auto absolute cursor-pointer rounded"
           style={{ left: hit.left, top: hit.top, width: hit.width, height: hit.height }}
+          onMouseEnter={(ev) => setHover({ text: hit.text, x: ev.clientX, y: ev.clientY })}
+          onMouseMove={(ev) => setHover({ text: hit.text, x: ev.clientX, y: ev.clientY })}
+          onMouseLeave={() => setHover(null)}
           onClick={(ev) => {
             ev.stopPropagation();
             if (selectedId === hit.zoneId) {
-              setSelectedId(null);
-              setExplain(null);
+              clearSelection();
               return;
             }
             setSelectedId(hit.zoneId);
+            setSelectedLabel(hit.text);
             setExplain(hit.explain);
+            setAnchor({ x: ev.clientX, y: ev.clientY });
+            setTipPos(null);
           }}
         />
       ))}
-      {explain && (
+      {(explain || hover) && (
         <div
+          ref={tipRef}
           data-capture-ignore="1"
-          className="pointer-events-auto absolute left-3 top-12 z-[12] max-w-[280px] rounded-lg border border-white/10 bg-[#0b1220]/95 px-3 py-2 text-xs leading-relaxed text-white shadow-xl"
+          data-testid="pattern-tag-tip"
+          className={cn(
+            "fixed z-[60] max-w-[280px] rounded-lg border border-white/10 bg-[#0b1220]/95 px-3 py-2 text-xs leading-relaxed text-white shadow-xl",
+            explain ? "pointer-events-auto" : "pointer-events-none"
+          )}
+          style={{
+            left: tipPos?.left ?? -9999,
+            top: tipPos?.top ?? -9999,
+            visibility: tipPos ? "visible" : "hidden",
+          }}
         >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="font-semibold text-white/70">이 표시의 뜻</span>
-            <button
-              type="button"
-              className="text-white/55"
-              onClick={() => {
-                setSelectedId(null);
-                setExplain(null);
-              }}
-            >
-              닫기
-            </button>
-          </div>
-          {explain}
+          {explain ? (
+            <>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="font-semibold text-white/70">{selectedLabel ?? "이 표시의 뜻"}</span>
+                <button
+                  type="button"
+                  className="text-white/55"
+                  onClick={clearSelection}
+                >
+                  닫기
+                </button>
+              </div>
+              {explain}
+            </>
+          ) : (
+            <span className="font-semibold">{hover?.text}</span>
+          )}
         </div>
       )}
     </div>
