@@ -27,7 +27,7 @@ import { ExchangeMark } from "@/components/market/ExchangeMark";
 import { LiveQuoteBadge } from "@/components/market/LiveQuoteBadge";
 import { alignSeedDrawings } from "@/lib/seed";
 import { chartCaptureFilename, saveChartScreen } from "@/lib/chart-capture";
-import { buildChartAnalysisFacts } from "@/lib/chart-analysis-facts";
+import { buildChartAnalysisFacts, type ChartAnalyzeEvent } from "@/lib/chart-analysis-facts";
 import { applyLiveCandle } from "@/lib/market-data/mock-adapter";
 import { subscribeChartStream } from "@/lib/market-stream";
 
@@ -521,6 +521,7 @@ export function SymbolChartPane({
   const seenSnapshotTick = useRef(snapshotTick);
   const [captureMsg, setCaptureMsg] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<string | null>(null);
+  const [analysisSteps, setAnalysisSteps] = useState<string[]>([]);
 
   useEffect(() => {
     if (snapshotTick === seenSnapshotTick.current) return;
@@ -571,27 +572,30 @@ export function SymbolChartPane({
       lastBarIndex: processedCandles.length - 1,
     });
     setAnalysis(null);
-    setCaptureMsg("미니PC Grok이 차트 숫자를 분석하는 중");
+    setCaptureMsg(null);
+    setAnalysisSteps(["차트에서 봉과 지지·저항, 피보나치, 오더블록 숫자를 모으는 중입니다"]);
     try {
+      const facts = buildChartAnalysisFacts({
+        ticker,
+        timeframe: tf,
+        candles: processedCandles,
+        zones,
+        signals,
+      });
+      setAnalysisSteps((steps) => [...steps, "분석 요청을 보내는 중입니다"]);
       const res = await fetch("/api/chart-analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          facts: buildChartAnalysisFacts({
-            ticker,
-            timeframe: tf,
-            candles: processedCandles,
-            zones,
-            signals,
-          }),
-        }),
+        body: JSON.stringify({ facts }),
       });
-      const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-      setCaptureMsg(null);
-      setAnalysis(!res.ok || !data.text ? data.error || "차트 분석에 실패했습니다" : data.text);
-    } catch {
-      setCaptureMsg(null);
-      setAnalysis("차트 분석에 실패했습니다");
+      const result = await readAnalyzeStream(res, (message) => {
+        setAnalysisSteps((steps) => (steps[steps.length - 1] === message ? steps : [...steps, message]));
+      });
+      setAnalysisSteps([]);
+      setAnalysis(result);
+    } catch (err) {
+      setAnalysisSteps([]);
+      setAnalysis(err instanceof Error ? err.message : "차트 분석에 실패했습니다");
     }
   };
 
@@ -760,6 +764,21 @@ export function SymbolChartPane({
           {captureMsg}
         </div>
       )}
+      {analysisSteps.length > 0 && (
+        <div
+          data-capture-ignore="1"
+          className="absolute bottom-3 left-3 right-3 z-40 rounded-xl border border-white/10 bg-[#0b1220]/95 p-3 text-sm text-white shadow-2xl"
+        >
+          <div className="mb-2 text-xs font-semibold text-white/70">차트 분석 진행</div>
+          <ol className="space-y-1 text-xs leading-relaxed">
+            {analysisSteps.map((step, index) => (
+              <li key={`${index}-${step}`} className={index === analysisSteps.length - 1 ? "text-white" : "text-white/55"}>
+                {step}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {analysis && (
         <div
           data-capture-ignore="1"
@@ -780,5 +799,40 @@ export function SymbolChartPane({
       )}
     </div>
   );
+}
+
+async function readAnalyzeStream(
+  res: Response,
+  onMessage: (message: string) => void
+): Promise<string> {
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("ndjson")) {
+    const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+    if (!res.ok || !data.text) throw new Error(data.error || "차트 분석에 실패했습니다");
+    return data.text;
+  }
+  if (!res.body) throw new Error("차트 분석에 실패했습니다");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let error = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line) as ChartAnalyzeEvent;
+      if (event.message) onMessage(event.message);
+      if (event.stage === "done" && event.text) text = event.text;
+      if (event.stage === "error") error = event.error || event.message || "차트 분석에 실패했습니다";
+    }
+  }
+  if (error) throw new Error(error);
+  if (!text) throw new Error("차트 분석에 실패했습니다");
+  return text;
 }
 

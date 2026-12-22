@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseChartAnalysisFacts } from "@/lib/chart-analysis-facts";
+import { parseChartAnalysisFacts, type ChartAnalyzeEvent } from "@/lib/chart-analysis-facts";
 import { analyzeChartWithGrok } from "@/lib/chart-grok";
 
 export async function serveChartAnalyze(
@@ -28,13 +28,22 @@ export async function serveChartAnalyze(
     res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
     return;
   }
+
+  res.writeHead(200, {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  const send = (event: ChartAnalyzeEvent) => {
+    res.write(`${JSON.stringify(event)}\n`);
+  };
   try {
-    const text = await analyzeChartWithGrok(facts);
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ text }));
+    send({ stage: "received", message: "미니PC가 차트 숫자를 받았습니다" });
+    const text = await analyzeChartWithGrok(facts, send);
+    send({ stage: "returning", message: "분석 내용을 정리해서 보내는 중입니다" });
+    send({ stage: "done", message: "분석 내용을 차트로 보냅니다", text });
   } catch (err) {
     const message = err instanceof Error && err.name === "ChartGrokError" ? err.message : "차트 분석에 실패했습니다";
-    res.writeHead(502, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: message }));
+    send({ stage: "error", error: message, message });
   }
+  res.end();
 }

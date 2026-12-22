@@ -2,6 +2,13 @@ import type { EasyZone } from "@/lib/easychart";
 import type { EntrySignal } from "@/lib/entry-signals";
 import type { Candle } from "@/lib/types";
 
+export interface ChartAnalyzeEvent {
+  stage: string;
+  message?: string;
+  text?: string;
+  error?: string;
+}
+
 export interface ChartAnalysisFacts {
   ticker: string;
   timeframe: string;

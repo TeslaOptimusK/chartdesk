@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ChartAnalysisFacts } from "@/lib/chart-analysis-facts";
+import type { ChartAnalysisFacts, ChartAnalyzeEvent } from "@/lib/chart-analysis-facts";
+
+export type ChartAnalyzeProgress = (event: ChartAnalyzeEvent) => void;
 
 const GROK_TIMEOUT_MS = 120_000;
 
@@ -48,21 +50,34 @@ function cleanGrokText(stdout: string, stderr: string): string {
   throw new ChartGrokError(err.slice(0, 240) || "미니PC Grok이 분석 결과를 돌려주지 않았습니다");
 }
 
-export async function analyzeChartWithGrok(facts: ChartAnalysisFacts): Promise<string> {
+export async function analyzeChartWithGrok(
+  facts: ChartAnalysisFacts,
+  onProgress?: ChartAnalyzeProgress
+): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "chartdesk-chart-"));
   const promptPath = path.join(dir, "prompt.txt");
   try {
     await writeFile(path.join(dir, "chart-data.json"), JSON.stringify(facts), "utf8");
     await writeFile(promptPath, chartAnalysisPrompt(facts.ticker, facts.timeframe), "utf8");
-    const { stdout, stderr, code } = await runGrok(dir, promptPath);
+    onProgress?.({
+      stage: "files_ready",
+      message: "차트 숫자 파일을 준비했습니다. Grok이 읽을 수 있게 두었습니다",
+    });
+    const { stdout, stderr, code } = await runGrok(dir, promptPath, onProgress);
     if (code !== 0 && !stdout.trim()) cleanGrokText(stdout, stderr);
-    return cleanGrokText(stdout, stderr);
+    const text = cleanGrokText(stdout, stderr);
+    onProgress?.({ stage: "grok_done", message: "분석이 끝났습니다" });
+    return text;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-function runGrok(cwd: string, promptPath: string): Promise<{ stdout: string; stderr: string; code: number | null }> {
+function runGrok(
+  cwd: string,
+  promptPath: string,
+  onProgress?: ChartAnalyzeProgress
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       grokCliPath(),
@@ -84,6 +99,11 @@ function runGrok(cwd: string, promptPath: string): Promise<{ stdout: string; std
     );
     let stdout = "";
     let stderr = "";
+    let sawOutput = false;
+    onProgress?.({
+      stage: "grok_start",
+      message: "미니PC Grok이 차트 숫자를 받아 분석을 시작했습니다",
+    });
     const timer = setTimeout(() => {
       child.kill();
       reject(new ChartGrokError("미니PC Grok 분석이 시간 안에 끝나지 않았습니다"));
@@ -91,6 +111,13 @@ function runGrok(cwd: string, promptPath: string): Promise<{ stdout: string; std
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
       if (stdout.length > 20_000) stdout = stdout.slice(0, 20_000);
+      if (!sawOutput && stdout.trim()) {
+        sawOutput = true;
+        onProgress?.({
+          stage: "grok_writing",
+          message: "Grok이 분석 문장을 작성하고 있습니다",
+        });
+      }
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
