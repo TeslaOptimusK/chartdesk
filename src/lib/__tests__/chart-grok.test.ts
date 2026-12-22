@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildChartAnalysisFacts, parseChartAnalysisFacts } from "../chart-analysis-facts";
-import { chartAnalysisPrompt, roundLongDecimals } from "../chart-grok";
+import { chartAnalysisPrompt, chartFollowUpPrompt, roundLongDecimals, stripGrokPreamble } from "../chart-grok";
 
 describe("chart grok analysis input", () => {
   it("asks for a reading from chart numbers and refuses trade instructions", () => {
@@ -13,6 +13,21 @@ describe("chart grok analysis input", () => {
     assert.match(prompt, /설명 문장만/);
     assert.match(prompt, /소수점 둘째 자리/);
     assert.match(prompt, /주식을 잘 모르는 사람/);
+  });
+
+  it("asks a follow-up from the previous explanation and the chart numbers", () => {
+    const prompt = chartFollowUpPrompt("TSLA", "D");
+    assert.match(prompt, /follow-up\.json/);
+    assert.match(prompt, /chart-data\.json/);
+    assert.match(prompt, /매수와 매도 지시/);
+    assert.match(prompt, /소수점 둘째 자리/);
+  });
+
+  it("drops a leading note about reading the chart files", () => {
+    const text = stripGrokPreamble(
+      "I'll read the chart and follow-up files, then answer the question in plain language.\n\n지금 종가는 134.93입니다."
+    );
+    assert.equal(text, "지금 종가는 134.93입니다.");
   });
 
   it("keeps zone prices and recent candles in the analysis facts", () => {

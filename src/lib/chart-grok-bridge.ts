@@ -14,9 +14,13 @@ export async function serveChartAnalyze(
     res.end(JSON.stringify({ error: "unauthorized" }));
     return;
   }
-  let payload: { facts?: unknown } | null = null;
+  let payload: { facts?: unknown; question?: string; previous?: string } | null = null;
   try {
-    payload = JSON.parse(await readBody(req, 2 * 1024 * 1024)) as { facts?: unknown };
+    payload = JSON.parse(await readBody(req, 2 * 1024 * 1024)) as {
+      facts?: unknown;
+      question?: string;
+      previous?: string;
+    };
   } catch {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
@@ -38,7 +42,10 @@ export async function serveChartAnalyze(
   };
   try {
     send({ stage: "received", message: "미니PC가 차트 숫자를 받았습니다" });
-    const text = await analyzeChartWithGrok(facts, send);
+    const question = payload?.question?.trim() ?? "";
+    const previous = payload?.previous?.trim() ?? "";
+    const followUp = question && previous ? { question: question.slice(0, 500), previous: previous.slice(0, 4000) } : undefined;
+    const text = await analyzeChartWithGrok(facts, send, followUp);
     send({ stage: "returning", message: "분석 내용을 정리해서 보내는 중입니다" });
     send({ stage: "done", message: "분석 내용을 차트로 보냅니다", text });
   } catch (err) {

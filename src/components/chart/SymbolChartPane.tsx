@@ -522,6 +522,8 @@ export function SymbolChartPane({
   const [captureMsg, setCaptureMsg] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<string | null>(null);
   const [analysisSteps, setAnalysisSteps] = useState<string[]>([]);
+  const [followUp, setFollowUp] = useState("");
+  const lastFactsRef = useRef<ReturnType<typeof buildChartAnalysisFacts> | null>(null);
 
   useEffect(() => {
     if (snapshotTick === seenSnapshotTick.current) return;
@@ -582,6 +584,7 @@ export function SymbolChartPane({
         zones,
         signals,
       });
+      lastFactsRef.current = facts;
       setAnalysisSteps((steps) => [...steps, "분석 요청을 보내는 중입니다"]);
       const res = await fetch("/api/chart-analyze", {
         method: "POST",
@@ -596,6 +599,29 @@ export function SymbolChartPane({
     } catch (err) {
       setAnalysisSteps([]);
       setAnalysis(err instanceof Error ? err.message : "차트 분석에 실패했습니다");
+    }
+  };
+
+  const askFollowUp = async () => {
+    const question = followUp.trim();
+    const facts = lastFactsRef.current;
+    if (!question || !facts || !analysis) return;
+    setFollowUp("");
+    setAnalysisSteps(["추가 질문을 보내는 중입니다"]);
+    try {
+      const res = await fetch("/api/chart-analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facts, question, previous: analysis }),
+      });
+      const result = await readAnalyzeStream(res, (message) => {
+        setAnalysisSteps((steps) => (steps[steps.length - 1] === message ? steps : [...steps, message]));
+      });
+      setAnalysisSteps([]);
+      setAnalysis(`${analysis}\n\n질문: ${question}\n${result}`);
+    } catch (err) {
+      setAnalysisSteps([]);
+      setAnalysis(`${analysis}\n\n${err instanceof Error ? err.message : "추가 질문에 답하지 못했습니다"}`);
     }
   };
 
@@ -764,7 +790,7 @@ export function SymbolChartPane({
           {captureMsg}
         </div>
       )}
-      {analysisSteps.length > 0 && (
+      {analysisSteps.length > 0 && !analysis && (
         <div
           data-capture-ignore="1"
           className="absolute bottom-3 left-3 right-3 z-40 rounded-xl border border-white/10 bg-[#0b1220]/95 p-3 text-sm text-white shadow-2xl"
@@ -782,7 +808,7 @@ export function SymbolChartPane({
       {analysis && (
         <div
           data-capture-ignore="1"
-          className="absolute bottom-3 left-3 right-3 z-40 max-h-[42%] overflow-auto rounded-xl border border-white/10 bg-[#0b1220]/95 p-3 text-sm text-white shadow-2xl"
+          className="absolute bottom-3 left-3 right-3 z-40 flex max-h-[46%] flex-col rounded-xl border border-white/10 bg-[#0b1220]/95 p-3 text-sm text-white shadow-2xl"
         >
           <div className="mb-1 flex items-center justify-between gap-2">
             <div className="text-xs font-semibold text-white/70">차트 분석 · 미니PC Grok</div>
@@ -794,7 +820,40 @@ export function SymbolChartPane({
               닫기
             </button>
           </div>
-          <p className="whitespace-pre-wrap leading-relaxed">{analysis}</p>
+          <div className="min-h-0 flex-1 overflow-auto">
+            <p className="whitespace-pre-wrap leading-relaxed">{analysis}</p>
+            {analysisSteps.length > 0 && (
+              <ol className="mt-2 space-y-1 text-xs leading-relaxed text-white/70">
+                {analysisSteps.map((step, index) => (
+                  <li key={`${index}-${step}`} className={index === analysisSteps.length - 1 ? "text-white" : "text-white/55"}>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <form
+            className="mt-2 flex shrink-0 gap-2"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void askFollowUp();
+            }}
+          >
+            <input
+              value={followUp}
+              onChange={(ev) => setFollowUp(ev.target.value)}
+              placeholder="이 분석에 대해 더 물어보기"
+              disabled={analysisSteps.length > 0}
+              className="h-8 min-w-0 flex-1 rounded border border-white/10 bg-black/30 px-2 text-xs text-white"
+            />
+            <button
+              type="submit"
+              disabled={analysisSteps.length > 0 || !followUp.trim()}
+              className="h-8 shrink-0 rounded bg-white/10 px-2 text-xs text-white disabled:opacity-40"
+            >
+              묻기
+            </button>
+          </form>
         </div>
       )}
     </div>

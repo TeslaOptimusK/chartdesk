@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Time } from "lightweight-charts";
 import type { ChartApiBundle } from "@/components/chart/DrawingOverlay";
 import type { EasyOverlayToggles, EasyZone } from "@/lib/easychart";
-import { fillChartLabel, fillRightPriceTag, formatLinePrice, placeTagYs } from "@/components/chart/chart-label";
+import { chartLabelFont, fillChartLabel, fillRightPriceTag, formatLinePrice, placeTagYs } from "@/components/chart/chart-label";
 import { cn } from "@/lib/utils";
 
 interface PatternOverlayProps {
@@ -26,6 +26,9 @@ export function PatternOverlay({
   className,
 }: PatternOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hits, setHits] = useState<TagHit[]>([]);
+  const [explain, setExplain] = useState<string | null>(null);
 
   const anyOn =
     toggles.ob ||
@@ -61,10 +64,22 @@ export function PatternOverlay({
       const plotRight = w - scaleW - 10;
       const shapeEnd = Math.max(48, plotRight - 8);
       const tags: PriceTag[] = [];
-      for (const z of visible) {
-        drawShape(ctx, chartApi, z, shapeEnd, toggles, showStopLines, tags);
+      if (selectedId) {
+        ctx.fillStyle = "rgba(7,11,18,0.66)";
+        ctx.fillRect(0, 0, w, h);
       }
-      paintPriceTags(ctx, tags, plotRight, shapeEnd, h);
+      const ordered = selectedId
+        ? [...visible.filter((z) => z.id !== selectedId), ...visible.filter((z) => z.id === selectedId)]
+        : visible;
+      for (const z of ordered) {
+        const muted = selectedId != null && z.id !== selectedId;
+        ctx.save();
+        if (muted) ctx.globalAlpha = 0.18;
+        drawShape(ctx, chartApi, z, shapeEnd, toggles, showStopLines, tags);
+        ctx.restore();
+      }
+      const nextHits = paintPriceTags(ctx, tags, plotRight, shapeEnd, h, selectedId);
+      setHits((prev) => (sameHits(prev, nextHits) ? prev : nextHits));
     };
 
     paint();
@@ -79,20 +94,72 @@ export function PatternOverlay({
       chartApi.chart.unsubscribeCrosshairMove(bump);
       ro.disconnect();
     };
-  }, [chartApi, zones, toggles, showStopLines]);
+  }, [chartApi, zones, toggles, showStopLines, selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setSelectedId(null);
+      setExplain(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
 
   if (!anyOn) return null;
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={cn(
-        "pointer-events-none absolute inset-0 z-[11]",
-        className
+    <div className={cn("pointer-events-none absolute inset-0 z-[11]", className)}>
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full"
+        data-feature="easychart.pattern_overlay"
+        data-testid="pattern-overlay"
+      />
+      {hits.map((hit) => (
+        <button
+          key={`${hit.zoneId}-${hit.text}-${hit.top}`}
+          type="button"
+          data-capture-ignore="1"
+          title={hit.explain}
+          aria-label={hit.text}
+          className="pointer-events-auto absolute cursor-pointer rounded"
+          style={{ left: hit.left, top: hit.top, width: hit.width, height: hit.height }}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            if (selectedId === hit.zoneId) {
+              setSelectedId(null);
+              setExplain(null);
+              return;
+            }
+            setSelectedId(hit.zoneId);
+            setExplain(hit.explain);
+          }}
+        />
+      ))}
+      {explain && (
+        <div
+          data-capture-ignore="1"
+          className="pointer-events-auto absolute left-3 top-12 z-[12] max-w-[280px] rounded-lg border border-white/10 bg-[#0b1220]/95 px-3 py-2 text-xs leading-relaxed text-white shadow-xl"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="font-semibold text-white/70">이 표시의 뜻</span>
+            <button
+              type="button"
+              className="text-white/55"
+              onClick={() => {
+                setSelectedId(null);
+                setExplain(null);
+              }}
+            >
+              닫기
+            </button>
+          </div>
+          {explain}
+        </div>
       )}
-      data-feature="easychart.pattern_overlay"
-      data-testid="pattern-overlay"
-    />
+    </div>
   );
 }
 
@@ -130,6 +197,58 @@ interface PriceTag {
   text: string;
   bg: string;
   fg: string;
+  zoneId: string;
+  explain: string;
+}
+
+interface TagHit {
+  zoneId: string;
+  text: string;
+  explain: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function sameHits(a: TagHit[], b: TagHit[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((hit, index) => {
+    const other = b[index];
+    return (
+      other != null &&
+      hit.zoneId === other.zoneId &&
+      hit.text === other.text &&
+      hit.left === other.left &&
+      hit.top === other.top
+    );
+  });
+}
+
+function explainZone(zone: EasyZone, text: string): string {
+  if (text.startsWith("저항") || (zone.kind === "sr_flip" && zone.meta?.role !== "support")) {
+    return "저항은 가격이 올라가다 막히기 쉬운 자리입니다. 이 선만 남겨 두었습니다.";
+  }
+  if (text.startsWith("지지") || zone.kind === "sr_flip") {
+    return "지지는 가격이 내려오다 버티기 쉬운 자리입니다. 이 선만 남겨 두었습니다.";
+  }
+  if (text.startsWith("TL") || zone.kind === "trend") return "TL은 추세선입니다. 최근 고점이나 저점을 이은 선으로, 가격이 그 방향을 따라가는지 봅니다.";
+  if (text.startsWith("CH") || zone.kind === "channel") return "CH는 채널입니다. 가격이 움직이는 위아래 통로를 두 줄로 표시합니다.";
+  if (text.startsWith("Ext") || zone.kind === "fib_ext") return "Ext는 피보나치 확장입니다. 움직임이 더 이어질 때 참고하는 바깥쪽 가격입니다.";
+  if (text.startsWith("Fib") || zone.kind === "fib") return "Fib는 피보나치 되돌림입니다. 이전 움직임을 비율로 나눈 자리로, 가격이 쉬어 가기 쉬운 곳입니다.";
+  if (text.startsWith("OB") || zone.kind === "ob") return "OB는 오더블록입니다. 큰 움직임이 시작되기 직전의 가격 구간입니다.";
+  if (text.startsWith("FVG") || zone.kind === "fvg") return "FVG는 가격이 빠르게 지나가 비어 있는 구간입니다.";
+  if (text.startsWith("OVERLAP") || zone.kind === "overlap") return "OVERLAP은 여러 기준이 한곳에 겹친 가격대입니다.";
+  if (zone.kind === "sma365") return "긴 이동평균입니다. 오랜 기간의 평균 가격이 어디인지 보여 줍니다.";
+  return "이 표시와 이어진 선만 컬러로 남겨 두었습니다.";
+}
+
+function addTag(
+  tags: PriceTag[],
+  zone: EasyZone,
+  tag: Omit<PriceTag, "zoneId" | "explain">
+) {
+  tags.push({ ...tag, zoneId: zone.id, explain: explainZone(zone, tag.text) });
 }
 
 function paintPriceTags(
@@ -137,28 +256,53 @@ function paintPriceTags(
   tags: PriceTag[],
   right: number,
   plotRight: number,
-  height: number
-) {
+  height: number,
+  selectedId: string | null
+): TagHit[] {
   const visible = tags.filter((tag) => tag.y >= 0 && tag.y <= height);
   const ys = placeTagYs(
     visible.map((tag) => tag.y),
     height
   );
-  visible.forEach((tag, index) => {
+  const hits: TagHit[] = [];
+  const order = visible
+    .map((tag, index) => ({ tag, index }))
+    .sort((a, b) => {
+      if (!selectedId) return a.index - b.index;
+      const aSel = a.tag.zoneId === selectedId ? 1 : 0;
+      const bSel = b.tag.zoneId === selectedId ? 1 : 0;
+      return aSel - bSel || a.index - b.index;
+    });
+  order.forEach(({ tag, index }) => {
     const y = ys[index] ?? tag.y;
+    const muted = selectedId != null && tag.zoneId !== selectedId;
+    ctx.save();
+    if (muted) ctx.globalAlpha = 0.28;
     if (Math.abs(y - tag.y) > 1) {
-      ctx.save();
       ctx.strokeStyle = tag.bg;
-      ctx.globalAlpha = 0.85;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(plotRight, tag.y);
       ctx.lineTo(plotRight, y);
       ctx.stroke();
-      ctx.restore();
     }
-    fillRightPriceTag(ctx, tag.text, right, y, tag.bg, tag.fg);
+    const left = fillRightPriceTag(ctx, tag.text, right, y, tag.bg, tag.fg);
+    ctx.restore();
+    ctx.save();
+    ctx.font = chartLabelFont(12, 600);
+    const width = Math.ceil(ctx.measureText(tag.text).width) + 12;
+    ctx.restore();
+    hits.push({
+      zoneId: tag.zoneId,
+      text: tag.text,
+      explain: tag.explain,
+      left,
+      top: Math.round(y - 9),
+      width,
+      height: 18,
+    });
   });
+  return hits;
 }
 
 function xy(
@@ -261,20 +405,20 @@ function drawBox(
   ctx.stroke();
   const name = z.kind === "fvg" ? "FVG" : z.kind === "ob" ? "OB" : "OVERLAP";
   const mark = bull ? "↑" : z.bias === "bearish" ? "↓" : "";
-  tags.push({
+  addTag(tags, z, {
     y: top,
     text: `${name}${mark} ${formatLinePrice(Math.max(z.priceTop, z.priceBottom))}`,
     bg: stroke.replace(/[\d.]+\)$/, "1)"),
     fg: "#0b1220",
   });
-  tags.push({
+  addTag(tags, z, {
     y: top + height,
     text: formatLinePrice(Math.min(z.priceTop, z.priceBottom)),
     bg: stroke.replace(/[\d.]+\)$/, "1)"),
     fg: "#0b1220",
   });
   if (halfTp && z.touched) {
-    tags.push({
+    addTag(tags, z, {
       y: top + height / 2,
       text: "½TP",
       bg: "#facc15",
@@ -324,7 +468,7 @@ function drawTrend(
   ctx.lineTo(p1.x, p1.y);
   ctx.lineTo(Math.max(pExt.x, xEnd), pExt.y);
   ctx.stroke();
-  tags.push({
+  addTag(tags, z, {
     y: p1.y,
     text: `TL ${formatLinePrice(b.price)}`,
     bg: z.bias === "bullish" ? "#38bdf8" : "#fb7185",
@@ -385,13 +529,13 @@ function drawChannel(
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  tags.push({
+  addTag(tags, z, {
     y: p1.y,
     text: `CH ${formatLinePrice(b.price)}`,
     bg: "#a78bfa",
     fg: "#1a1030",
   });
-  tags.push({
+  addTag(tags, z, {
     y: q1.y,
     text: formatLinePrice(d.price),
     bg: "#a78bfa",
@@ -421,7 +565,7 @@ function drawRay(
   ctx.lineTo(canvasW, y);
   ctx.stroke();
   const support = z.meta?.role === "support";
-  tags.push({
+  addTag(tags, z, {
     y,
     text: `${support ? "지지" : "저항"} ${formatLinePrice(z.priceTop)}`,
     bg: support ? "#34d399" : "#fb7185",
@@ -458,7 +602,7 @@ function drawFib(
     ctx.stroke();
     ctx.setLineDash([]);
     const name = z.kind === "fib_ext" ? "Ext" : "Fib";
-    tags.push({
+    addTag(tags, z, {
       y,
       text: `${name} ${lv.ratio}  ${formatLinePrice(lv.price)}`,
       bg: emphasis ? "#facc15" : "#334155",
@@ -522,7 +666,7 @@ function drawSma(
   const label = String(z.meta?.label ?? "365 SMA");
   const y = api.series.priceToCoordinate(z.priceTop);
   if (y != null) {
-    tags.push({
+    addTag(tags, z, {
       y,
       text: `${label} ${formatLinePrice(z.priceTop)}`,
       bg: "#fbbf24",

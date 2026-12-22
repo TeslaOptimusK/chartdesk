@@ -5,11 +5,18 @@ import { kiwoomBridgeClient } from "@/lib/kiwoom/bridge";
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { facts?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as {
+    facts?: unknown;
+    question?: string;
+    previous?: string;
+  } | null;
   const facts = parseChartAnalysisFacts(body?.facts);
   if (!facts) {
     return Response.json({ error: "차트 분석 요청이 올바르지 않습니다" }, { status: 400 });
   }
+  const question = body?.question?.trim() ?? "";
+  const previous = body?.previous?.trim() ?? "";
+  const followUp = question && previous ? { question: question.slice(0, 500), previous: previous.slice(0, 4000) } : undefined;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -21,10 +28,10 @@ export async function POST(req: Request) {
         const bridge = kiwoomBridgeClient();
         if (bridge) {
           send({ stage: "sending", message: "차트 내용을 미니PC에 전송 중입니다" });
-          await forwardChartAnalysis(bridge.url, bridge.token, facts, send);
+          await forwardChartAnalysis(bridge.url, bridge.token, facts, send, followUp);
         } else {
           send({ stage: "received", message: "차트 숫자를 받았습니다" });
-          const text = await analyzeChartWithGrok(facts, send);
+          const text = await analyzeChartWithGrok(facts, send, followUp);
           send({ stage: "returning", message: "분석 내용을 정리해서 보내는 중입니다" });
           send({ stage: "done", message: "분석 내용을 차트에 표시합니다", text });
         }
@@ -49,7 +56,8 @@ async function forwardChartAnalysis(
   base: string,
   token: string,
   facts: NonNullable<ReturnType<typeof parseChartAnalysisFacts>>,
-  send: (event: ChartAnalyzeEvent) => void
+  send: (event: ChartAnalyzeEvent) => void,
+  followUp?: { question: string; previous: string }
 ): Promise<void> {
   let endpoint: URL;
   try {
@@ -65,7 +73,7 @@ async function forwardChartAnalysis(
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ facts }),
+      body: JSON.stringify({ facts, question: followUp?.question, previous: followUp?.previous }),
       cache: "no-store",
       signal: AbortSignal.timeout(125_000),
     });

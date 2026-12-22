@@ -46,8 +46,19 @@ function grokModel(): string {
   return process.env.CHART_GROK_MODEL?.trim() || "grok-4.6";
 }
 
+export function stripGrokPreamble(text: string): string {
+  const parts = text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+  while (
+    parts.length > 1 &&
+    /파일|I'll read|I will read|읽겠|정리하겠|follow-up\.json|chart-data\.json/i.test(parts[0] ?? "")
+  ) {
+    parts.shift();
+  }
+  return parts.join("\n\n");
+}
+
 function cleanGrokText(stdout: string, stderr: string): string {
-  const text = stdout.replace(/\u001b\[[0-9;]*m/g, "").trim();
+  const text = stripGrokPreamble(stdout.replace(/\u001b\[[0-9;]*m/g, "").trim());
   if (text) return roundLongDecimals(text).slice(0, 4000);
   const err = stderr.replace(/\u001b\[[0-9;]*m/g, "").trim();
   if (/not signed in|not authenticated/i.test(err)) {
@@ -56,15 +67,35 @@ function cleanGrokText(stdout: string, stderr: string): string {
   throw new ChartGrokError(err.slice(0, 240) || "미니PC Grok이 분석 결과를 돌려주지 않았습니다");
 }
 
+export function chartFollowUpPrompt(ticker: string, timeframe: string): string {
+  const safeTicker = ticker.replace(/[^\p{L}\p{N}._-]+/gu, "").slice(0, 24) || "종목";
+  const safeTf = timeframe.replace(/[^\p{L}\p{N}._-]+/gu, "").slice(0, 12) || "봉";
+  return [
+    `chart-data.json 은 ChartDesk 차트 숫자다. follow-up.json 에는 이전 설명과 질문이 있다. 종목 ${safeTicker}, 봉 ${safeTf}.`,
+    "질문에 쉬운 말로 답하라. 주식을 잘 모르는 사람도 이해할 수 있게 설명하라.",
+    "가격은 소수점 둘째 자리까지만 써라.",
+    "매수와 매도 지시, 목표가, 투자 권유는 쓰지 마라.",
+    "파일에 없는 가격이나 뉴스는 만들지 마라.",
+    "파일을 읽는 과정은 쓰지 말고, 답만 하라.",
+    "6문장 이내로 답하라.",
+  ].join("\n");
+}
+
 export async function analyzeChartWithGrok(
   facts: ChartAnalysisFacts,
-  onProgress?: ChartAnalyzeProgress
+  onProgress?: ChartAnalyzeProgress,
+  followUp?: { previous: string; question: string }
 ): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "chartdesk-chart-"));
   const promptPath = path.join(dir, "prompt.txt");
   try {
     await writeFile(path.join(dir, "chart-data.json"), JSON.stringify(facts), "utf8");
-    await writeFile(promptPath, chartAnalysisPrompt(facts.ticker, facts.timeframe), "utf8");
+    if (followUp) {
+      await writeFile(path.join(dir, "follow-up.json"), JSON.stringify(followUp), "utf8");
+      await writeFile(promptPath, chartFollowUpPrompt(facts.ticker, facts.timeframe), "utf8");
+    } else {
+      await writeFile(promptPath, chartAnalysisPrompt(facts.ticker, facts.timeframe), "utf8");
+    }
     onProgress?.({
       stage: "files_ready",
       message: "차트 숫자 파일을 준비했습니다. Grok이 읽을 수 있게 두었습니다",
