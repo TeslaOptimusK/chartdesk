@@ -105,7 +105,6 @@ interface ChartCanvasProps {
   timezone?: string;
   eventMarkers?: ChartEventMarker[];
   eventToggles?: Record<ChartEventKind, boolean>;
-  snapshotTick?: number;
   syncCrosshair?: boolean;
   sharedCrosshairTime?: number | null;
   onCrosshairTime?: (t: number | null) => void;
@@ -200,7 +199,6 @@ export function ChartCanvas({
   timezone = "America/New_York",
   eventMarkers = [],
   eventToggles,
-  snapshotTick = 0,
   syncCrosshair = false,
   sharedCrosshairTime = null,
   onCrosshairTime,
@@ -541,33 +539,6 @@ export function ChartCanvas({
     livePaintRef.current = "";
     setChartApi({ chart, series: series as ISeriesApi<"Candlestick"> });
   }, [chartStyle, chartSettings.upColor, chartSettings.downColor]);
-
-  // Feature ID: chart.snapshot — chart + drawing overlay
-  useEffect(() => {
-    if (!snapshotTick || !chartRef.current) return;
-    try {
-      const shot = chartRef.current.takeScreenshot(true, false);
-      const w = shot.width;
-      const h = shot.height;
-      const off = document.createElement("canvas");
-      off.width = w;
-      off.height = h;
-      const ctx = off.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(shot, 0, 0);
-      const drawEl = drawingCanvasRef.current;
-      if (drawEl && drawEl.width > 0 && drawEl.height > 0) {
-        ctx.drawImage(drawEl, 0, 0, w, h);
-      }
-      const url = off.toDataURL("image/png");
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `chartdesk-${symbolId}-${Date.now()}.png`;
-      a.click();
-    } catch {
-      /* ignore */
-    }
-  }, [snapshotTick, symbolId]);
 
   // Data + indicators
   useEffect(() => {

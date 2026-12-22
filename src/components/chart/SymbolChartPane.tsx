@@ -25,6 +25,7 @@ import { retainChartQuote, useQuotesStore } from "@/lib/quotes-store";
 import { ExchangeMark } from "@/components/market/ExchangeMark";
 import { LiveQuoteBadge } from "@/components/market/LiveQuoteBadge";
 import { alignSeedDrawings } from "@/lib/seed";
+import { chartCaptureFilename, saveChartScreen } from "@/lib/chart-capture";
 import { applyLiveCandle } from "@/lib/market-data/mock-adapter";
 import { subscribeChartStream } from "@/lib/market-stream";
 
@@ -514,8 +515,36 @@ export function SymbolChartPane({
     await persist(localDrawings.filter((d) => d.id !== id));
   };
 
+  const paneRef = useRef<HTMLDivElement>(null);
+  const seenSnapshotTick = useRef(snapshotTick);
+  const [captureMsg, setCaptureMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (snapshotTick === seenSnapshotTick.current) return;
+    seenSnapshotTick.current = snapshotTick;
+    if (!interactive || !active || !paneRef.current) return;
+    const root = paneRef.current;
+    const tf = customIntervalMinutes ? `${customIntervalMinutes}m` : timeframe;
+    let cancelled = false;
+    void saveChartScreen(root, chartCaptureFilename(symbol?.ticker ?? symbolId, tf))
+      .then(() => {
+        if (!cancelled) setCaptureMsg("차트 화면을 저장했습니다");
+      })
+      .catch(() => {
+        if (!cancelled) setCaptureMsg("차트 화면 저장에 실패했습니다");
+      });
+    const timer = window.setTimeout(() => {
+      if (!cancelled) setCaptureMsg(null);
+    }, 2200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, interactive, snapshotTick, symbol?.ticker, symbolId, timeframe, customIntervalMinutes]);
+
   return (
     <div
+      ref={paneRef}
       className={cn(
         "relative flex h-full min-h-0 flex-col bg-[var(--chart-bg)]",
         active && "ring-1 ring-inset ring-[var(--brand-accent)]/70",
@@ -523,6 +552,7 @@ export function SymbolChartPane({
       )}
       data-pane-index={paneIndex}
       data-pane-active={active ? "1" : "0"}
+      data-chart-capture="1"
       data-feature="layout.grid"
       data-layout-mode={layoutMode}
       onMouseDown={() => onActivate?.()}
@@ -622,7 +652,6 @@ export function SymbolChartPane({
           timezone={timezone}
           eventMarkers={eventMarkers}
           eventToggles={eventToggles}
-          snapshotTick={interactive ? snapshotTick : 0}
           syncCrosshair={sync.crosshair}
           sharedCrosshairTime={sharedCrosshairTime}
           onCrosshairTime={
@@ -654,6 +683,14 @@ export function SymbolChartPane({
           easyOverlayOn={easyOverlayEnabled}
         />
       </div>
+      {captureMsg && (
+        <div
+          data-capture-ignore="1"
+          className="pointer-events-none absolute bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs text-white"
+        >
+          {captureMsg}
+        </div>
+      )}
     </div>
   );
 }

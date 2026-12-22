@@ -992,7 +992,7 @@ export function ChartToolbar({ onOpenIngest }: { onOpenIngest: () => void }) {
             </div>
           )}
           <MenuRow
-            label="스냅샷"
+            label="차트 화면 캡처"
             feature="chart.snapshot"
             onClick={() => requestSnapshot()}
             trailing={<Camera className="h-4 w-4 text-[var(--workspace-faint)]" />}
@@ -1017,6 +1017,16 @@ export function ChartToolbar({ onOpenIngest }: { onOpenIngest: () => void }) {
       </BarMenu>
 
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 w-8 rounded-lg p-0"
+          onClick={() => requestSnapshot()}
+          title="차트 화면 캡처"
+          data-feature="chart.snapshot"
+        >
+          <Camera className="h-4 w-4" />
+        </Button>
         <Button
           size="sm"
           variant="outline"
