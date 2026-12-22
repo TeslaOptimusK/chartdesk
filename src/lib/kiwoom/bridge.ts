@@ -228,41 +228,34 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<string> {
   });
 }
 
+type ChartAnalyzeHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  token: string,
+  readBody: (req: IncomingMessage, maxBytes?: number) => Promise<string>,
+  authorized: (header: string | null, token: string) => boolean
+) => Promise<void>;
+
+let chartAnalyzeHandler: ChartAnalyzeHandler | null = null;
+
+/** Registered from server startup so the browser bundle never loads the Grok CLI runner. */
+export function setChartAnalyzeHandler(handler: ChartAnalyzeHandler): void {
+  chartAnalyzeHandler = handler;
+}
+
 async function serveChartAnalyze(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
-  if (!tokenMatches(bearer(req.headers.authorization ?? null), token)) {
-    res.writeHead(401, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "unauthorized" }));
+  if (!chartAnalyzeHandler) {
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "차트 분석이 아직 준비되지 않았습니다" }));
     return;
   }
-  let payload: { ticker?: string; timeframe?: string; pngBase64?: string } | null = null;
-  try {
-    payload = JSON.parse(await readBody(req, 9 * 1024 * 1024)) as {
-      ticker?: string;
-      timeframe?: string;
-      pngBase64?: string;
-    };
-  } catch {
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
-    return;
-  }
-  const ticker = payload?.ticker?.trim() ?? "";
-  const timeframe = payload?.timeframe?.trim() ?? "";
-  if (!ticker || !timeframe || !payload?.pngBase64) {
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "차트 분석 요청이 올바르지 않습니다" }));
-    return;
-  }
-  try {
-    const { analyzeChartWithGrok, pngFromBase64 } = await import("@/lib/chart-grok");
-    const text = await analyzeChartWithGrok(pngFromBase64(payload.pngBase64), ticker, timeframe);
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ text }));
-  } catch (err) {
-    const message = err instanceof Error && err.name === "ChartGrokError" ? err.message : "차트 분석에 실패했습니다";
-    res.writeHead(502, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: message }));
-  }
+  await chartAnalyzeHandler(
+    req,
+    res,
+    token,
+    readBody,
+    (header, expected) => tokenMatches(bearer(header), expected)
+  );
 }
 
 async function dispatchLive(call: BridgeCall): Promise<BridgePage> {
